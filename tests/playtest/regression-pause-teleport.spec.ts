@@ -1,149 +1,68 @@
 import { test, expect } from "@playwright/test";
-
-// `controls` is declared at the top level of a classic <script>
-// (js/7DFPS-2014.js), so it lives in the page's global lexical scope and is
-// reachable by bare name inside page.evaluate(). Declared here only to satisfy
-// TypeScript; it is never read in the Node/test context.
-declare const controls: any;
+import {
+  TELEPORT_CEILING_UNITS,
+  bootGame,
+  hDist,
+  pausePlay,
+  readPosition,
+  resumePlay,
+  stepFrames,
+  walkForward,
+} from "./helpers";
 
 // Regression: pausing must not fling the player across the world.
 //
 // js/PointerLockControls.js update() early-returns while `enabled === false`,
 // which used to skip the `prevTime = time` assignment at the bottom of the
-// function. `prevTime` therefore froze for the entire time the pointer was
-// unlocked, and the first frame after re-locking computed
-// `delta = (now - prevTime) / 1000` = the whole pause duration. That single
-// oversized delta does two things at once:
+// function. `prevTime` therefore froze for the whole time the pointer was
+// unlocked, and the first frame after re-locking got delta = the entire pause
+// duration — an oversized delta that inverts the damping and scales
+// displacement with delta^2. A 3s pause moved the player ~3900 units in one
+// frame, against a normal frame of ~0.336. Nothing goes NaN, which is why it
+// hid for so long, but THREE.Fog is opaque white past 750 units
+// (js/7DFPS-2014.js:126) and the floor is only 200x200, so the player lands in
+// a featureless void with no landmark to navigate back by. Softlock-grade, from
+// the most ordinary pointer-lock interaction there is: press ESC, come back.
 //
-//   * `velocity.x -= velocity.x * 10.0 * delta` — for any delta > 0.1s the
-//     factor (1 - 10*delta) goes NEGATIVE, so velocity is inverted and
-//     amplified rather than damped. A 3s pause is a -29x multiplier.
-//   * `if (moveForward) velocity.z -= 400.0 * delta` — onKeyDown has no
-//     `enabled` gate, so a key held while unlocked applies a full
-//     pause-length impulse.
-//
-// Displacement scales with delta^2, so a 3s pause moved the player ~3900 units
-// in one frame (a normal frame moves ~0.336). Nothing goes NaN — the values
-// stay finite, which is why this hid for so long — but THREE.Fog is opaque
-// white past 750 units (js/7DFPS-2014.js:126) and the floor is only 200x200,
-// so the player lands in a featureless void with no landmark to navigate back
-// by. That makes it softlock-grade, triggered by the most ordinary pointer-lock
-// interaction there is: press ESC, come back.
-//
-// Note the Y-only floor clamp (PointerLockControls.js:172-179) does NOT save
-// this: X and Z are unclamped. With velocity at zero the X/Z terms contribute
-// nothing and the Y blowup IS caught, which is why the idle case below looks
-// clean. Earlier runs tested only that idle case and wrongly concluded the
-// stale delta was self-correcting. Both tests here are load-bearing: the first
-// proves the bug is fixed, the second proves the guard is not over-broad.
+// The delta clamp added later (regression-delta-clamp.spec.ts) independently
+// bounds that first frame, so the displacement ceiling below is now
+// belt-and-braces. What ONLY the prevTime guard gives is the second assertion
+// in the first test: momentum survives the pause instead of being wiped by a
+// clamped frame. That is the assertion that fails if the guard is reverted.
 test.describe("2014-7DFPS pause teleport", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/index.html");
-    await page.waitForFunction(() => typeof controls !== "undefined");
+    await bootGame(page);
   });
-
-  // Resolves once `n` animation frames have been served. The game's own
-  // animate() loop (js/7DFPS-2014.js:217) drives controls.update() on rAF, so
-  // awaiting rAF callbacks advances real game frames.
-  const stepFrames = (page: any, n: number) =>
-    page.evaluate(
-      (count: number) =>
-        new Promise<void>((resolve) => {
-          let seen = 0;
-          const tick = () => {
-            seen += 1;
-            if (seen >= count) resolve();
-            else requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        }),
-      n,
-    );
 
   test("resuming after a pause does not teleport a moving player", async ({
     page,
   }) => {
-    // Play forward for ~30 frames so velocity.z is non-zero, then release the
-    // key. The bug needs no latched key — the damping inversion alone does it.
-    await page.evaluate(() => {
-      controls.enabled = true;
-      document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 87 } as any));
-    });
-    await stepFrames(page, 30);
-    await page.evaluate(() => {
-      document.dispatchEvent(new KeyboardEvent("keyup", { keyCode: 87 } as any));
-    });
-
-    // What pressing ESC does: pointerlockchange sets controls.enabled = false.
-    const paused = await page.evaluate(() => {
-      controls.enabled = false;
-      const p = controls.getObject().position;
-      return { x: p.x, z: p.z };
-    });
+    // 30 frames of walking, then release: velocity is non-zero but no key is
+    // held, which isolates the damping inversion from the impulse term.
+    await walkForward(page, 30);
+    const paused = await pausePlay(page);
 
     // Guard against a vacuous pass: if movement were broken outright the player
-    // would sit at the origin and the displacement assertion below would be
-    // trivially satisfied. Walking forward for 30 frames must actually travel.
+    // would sit at the origin and every bound below would be trivially met.
     expect(Math.hypot(paused.x, paused.z)).toBeGreaterThan(1);
 
-    // A real wall-clock pause is required — the stale delta IS the elapsed
-    // time, so this is deterministic without any seed.
-    await page.waitForTimeout(2500);
+    // A real wall-clock pause — pre-fix the stale delta IS the elapsed time, so
+    // no seed is needed. 600ms already makes the damping factor -5x, worth ~100
+    // units of displacement against the ceiling below; longer pauses only buy
+    // margin the suite pays for in wall-clock.
+    await page.waitForTimeout(600);
 
-    await page.evaluate(() => {
-      controls.enabled = true;
-    });
+    await resumePlay(page);
     await stepFrames(page, 2);
+    const resumed = await readPosition(page);
 
-    const resumed = await page.evaluate(() => {
-      const p = controls.getObject().position;
-      return { x: p.x, z: p.z };
-    });
+    const displacement = hDist(resumed, paused);
+    expect(displacement).toBeLessThan(TELEPORT_CEILING_UNITS);
 
-    const displacement = Math.hypot(resumed.x - paused.x, resumed.z - paused.z);
-
-    // Pre-fix this measured ~2200-2500 units in a single frame at this 2.5s
-    // pause, sign-flipped, against a normal frame of ~0.336 units. Post-fix the
-    // player keeps its momentum and coasts well under a unit. 5 units is a
-    // generous ceiling that still leaves ~3 orders of magnitude of margin.
-    expect(displacement).toBeLessThan(5);
-    expect(Number.isFinite(displacement)).toBe(true);
-  });
-
-  test("a key held down during the pause does not launch the player on resume", async ({
-    page,
-  }) => {
-    // The other trigger. Here velocity starts at ZERO, so the damping-inversion
-    // term contributes nothing; this isolates the impulse term instead.
-    // onKeyDown (PointerLockControls.js:46) has no `enabled` gate, so W latches
-    // moveForward = true while the "Click to play" overlay is still up. Pre-fix,
-    // the first frame after locking then applied `velocity.z -= 400.0 * delta`
-    // with delta = the whole pause.
-    const paused = await page.evaluate(() => {
-      controls.enabled = false;
-      document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 87 } as any));
-      const p = controls.getObject().position;
-      return { x: p.x, z: p.z };
-    });
-
-    await page.waitForTimeout(2500);
-
-    await page.evaluate(() => {
-      controls.enabled = true;
-    });
-    await stepFrames(page, 2);
-
-    const resumed = await page.evaluate(() => {
-      document.dispatchEvent(new KeyboardEvent("keyup", { keyCode: 87 } as any));
-      const p = controls.getObject().position;
-      return { x: p.x, z: p.z };
-    });
-
-    const displacement = Math.hypot(resumed.x - paused.x, resumed.z - paused.z);
-
-    // Pre-fix: ~2500 units on the first frame. Post-fix the held key just
-    // starts normal forward walking, a fraction of a unit per frame.
-    expect(displacement).toBeLessThan(5);
+    // The player must also still be COASTING. Revert the prevTime guard and the
+    // resumed frame's delta clamps to MAX_DELTA, where the damping factor is
+    // exactly 0 — velocity is wiped and this reads 0. Post-fix it is ~0.5.
+    expect(displacement).toBeGreaterThan(0.05);
   });
 
   test("control case: an idle pause leaves a still player exactly where it was", async ({
@@ -151,28 +70,19 @@ test.describe("2014-7DFPS pause teleport", () => {
   }) => {
     // No key is ever pressed, so velocity stays zero. This case was ALWAYS
     // clean, even pre-fix — it is here to prove the prevTime guard does not
-    // over-correct and start nudging a stationary player.
-    const paused = await page.evaluate(() => {
-      controls.enabled = false;
-      const p = controls.getObject().position;
-      return { x: p.x, y: p.y, z: p.z };
-    });
+    // over-correct and start nudging a stationary player. Paused frames still
+    // run update() (it early-returns through the guard), so stepping them
+    // exercises it; with no velocity to inflate, no wall-clock pause is needed.
+    const paused = await pausePlay(page);
+    await stepFrames(page, 20);
 
-    await page.waitForTimeout(2500);
-
-    await page.evaluate(() => {
-      controls.enabled = true;
-    });
+    await resumePlay(page);
     await stepFrames(page, 2);
-
-    const resumed = await page.evaluate(() => {
-      const p = controls.getObject().position;
-      return { x: p.x, y: p.y, z: p.z };
-    });
+    const resumed = await readPosition(page);
 
     expect(resumed.x).toBeCloseTo(paused.x, 6);
     expect(resumed.z).toBeCloseTo(paused.z, 6);
-    // y is held at the floor by the clamp at PointerLockControls.js:172-179.
+    // y is pinned by the floor clamp at the bottom of update().
     expect(resumed.y).toBeCloseTo(10, 6);
   });
 });

@@ -25,13 +25,19 @@ THREE.PointerLockControls = function ( camera ) {
 
 	var prevTime = performance.now();
 
+	// Explicit-Euler damping in update(): velocity *= ( 1 - DAMPING * delta ).
+	// That is only a decay while delta < 1 / DAMPING; past that limit the factor
+	// changes sign and AMPLIFIES velocity instead of shrinking it, and the
+	// translate on the same frame scales displacement with delta^2. MAX_DELTA is
+	// exactly that limit, so the two must stay tied — never edit one alone.
+	var DAMPING = 10.0;          // per second
+	var MAX_DELTA = 1 / DAMPING; // seconds
+
 	var velocity = new THREE.Vector3();
 
 	var PI_2 = Math.PI / 2;
 
 	var onMouseMove = function ( event ) {
-
-		if ( scope.enabled === false ) return;
 
 		var movementX = event.movementX || event.mozMovementX || event.webkitMovementX || 0;
 		var movementY = event.movementY || event.mozMovementY || event.webkitMovementY || 0;
@@ -103,8 +109,24 @@ THREE.PointerLockControls = function ( camera ) {
 
 	};
 
-	document.addEventListener( 'mousemove', onMouseMove, false );
-	document.addEventListener( 'keydown', onKeyDown, false );
+	// Diverges from upstream mrdoob: input is suppressed while paused, and the
+	// gate lives HERE, at the registration site, so a handler cannot be added
+	// ungated by accident — which is how three separate defects shipped, one per
+	// handler. Paused keydowns are not merely cosmetic: animate()
+	// (js/7DFPS-2014.js) re-arms `canJump` from the ground raycast every frame
+	// regardless of `enabled`, so an ungated Space banks unbounded velocity.y
+	// against the pause overlay.
+	var whileEnabled = function ( handler ) {
+
+		return function ( event ) { if ( scope.enabled !== false ) handler( event ); };
+
+	};
+
+	document.addEventListener( 'mousemove', whileEnabled( onMouseMove ), false );
+	document.addEventListener( 'keydown', whileEnabled( onKeyDown ), false );
+
+	// DELIBERATELY UNGATED: a key pressed while playing and released while paused
+	// must still clear its flag, or movement latches forever.
 	document.addEventListener( 'keyup', onKeyUp, false );
 
 	this.enabled = false;
@@ -143,19 +165,23 @@ THREE.PointerLockControls = function ( camera ) {
 
 	this.update = function () {
 
-		// Diverges from upstream mrdoob: `prevTime` must keep advancing while
-		// disabled. Otherwise it freezes for the whole pause and the first frame
-		// after re-locking gets delta = the entire pause duration, which inverts
-		// the damping below (the (1 - 10*delta) factor goes negative past 0.1s)
-		// and flings the player into the fog. Velocity is deliberately NOT reset
-		// here — momentum carrying across a pause reads as correct.
-		if ( scope.enabled === false ) { prevTime = performance.now(); return; }
-
 		var time = performance.now();
-		var delta = ( time - prevTime ) / 1000;
 
-		velocity.x -= velocity.x * 10.0 * delta;
-		velocity.z -= velocity.z * 10.0 * delta;
+		// Diverges from upstream mrdoob: prevTime keeps advancing while disabled,
+		// so resuming does not hand the next frame the whole pause as its delta.
+		// Velocity deliberately survives a pause — momentum carrying across it
+		// reads as correct — so do not reset it here.
+		if ( scope.enabled === false ) { prevTime = time; return; }
+
+		// Any real stall — GC, a backgrounded tab, a slow machine — otherwise
+		// pushes delta past MAX_DELTA and inverts the damping. At exactly
+		// MAX_DELTA the factor is 0, so a stalled frame costs the player their
+		// momentum rather than reversing it: the right outcome for a frame that
+		// never happened.
+		var delta = Math.min( ( time - prevTime ) / 1000, MAX_DELTA );
+
+		velocity.x -= velocity.x * DAMPING * delta;
+		velocity.z -= velocity.z * DAMPING * delta;
 
 		velocity.y -= 9.8 * 100.0 * delta; // 100.0 = mass
 
