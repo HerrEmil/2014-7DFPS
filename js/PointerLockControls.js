@@ -125,6 +125,13 @@ THREE.PointerLockControls = function ( camera ) {
 	document.addEventListener( 'mousemove', whileEnabled( onMouseMove ), false );
 	document.addEventListener( 'keydown', whileEnabled( onKeyDown ), false );
 
+	// While playing, right-click is a game control (rotate, bound in
+	// js/7DFPS-2014.js), but it also opens the browser's default context menu,
+	// which steals focus and drops pointer lock — bouncing the player out of the
+	// game on every rotate. Gated like the rest, so the normal menu still works
+	// on the "Click to play" overlay and anywhere the game is not being played.
+	document.addEventListener( 'contextmenu', whileEnabled( function ( event ) { event.preventDefault(); } ), false );
+
 	// DELIBERATELY UNGATED: a key pressed while playing and released while paused
 	// must still clear its flag, or movement latches forever.
 	document.addEventListener( 'keyup', onKeyUp, false );

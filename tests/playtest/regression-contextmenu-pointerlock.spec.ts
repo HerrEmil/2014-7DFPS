@@ -1,11 +1,5 @@
 import { test, expect } from "@playwright/test";
-
-// These globals are declared with `let`/`const` at the top level of a classic
-// <script> (js/7DFPS-2014.js), so they live in the page's global lexical scope
-// and are reachable by bare name inside page.evaluate(). Declared here only to
-// satisfy TypeScript; they are never read in the Node/test context.
-declare const controls: any;
-declare const heldMesh: any;
+import { bootGame, resumePlay } from "./helpers";
 
 // Regression: the right-click context menu must be suppressed WHILE PLAYING.
 //
@@ -17,11 +11,11 @@ declare const heldMesh: any;
 // gameplay interruption (recon seed 2026071601 confirmed defaultPrevented was
 // false during play).
 //
-// The fix adds a document `contextmenu` listener that calls preventDefault()
-// but ONLY when `controls.enabled` (i.e. actively playing), mirroring the
-// enabled-gate the mousedown handler already uses. It must NOT suppress the
-// menu while unlocked (the "Click to play" overlay / normal browsing), so the
-// guard cuts both ways — that is the second assertion below.
+// The fix registers a `contextmenu` listener that calls preventDefault()
+// through the `whileEnabled` gate in js/PointerLockControls.js, alongside the
+// other play-only input handlers. It must NOT suppress the menu while unlocked
+// (the "Click to play" overlay / normal browsing), so the guard cuts both
+// ways — that is the second assertion below.
 //
 // Headless browsers cannot grant pointer lock, so `controls.enabled` stays
 // false on its own; the tests drive it explicitly to exercise both states, the
@@ -29,24 +23,19 @@ declare const heldMesh: any;
 // mousedown gate does not over-gate.
 test.describe("2014-7DFPS right-click context menu gating", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/index.html");
-    await page.waitForFunction(
-      () =>
-        typeof controls !== "undefined" && typeof heldMesh !== "undefined",
-    );
+    await bootGame(page, () => typeof heldMesh !== "undefined");
   });
 
   test("right-click while playing suppresses the browser context menu", async ({
     page,
   }) => {
+    await resumePlay(page);
     const prevented = await page.evaluate(() => {
-      controls.enabled = true;
       const ev = new MouseEvent("contextmenu", {
         bubbles: true,
         cancelable: true,
       });
       document.dispatchEvent(ev);
-      controls.enabled = false; // restore the headless-idle state
       return ev.defaultPrevented;
     });
     // Pre-fix: no contextmenu handler → default NOT prevented → menu pops →
@@ -77,15 +66,13 @@ test.describe("2014-7DFPS right-click context menu gating", () => {
     // Suppressing the context menu must not disturb the existing mousedown
     // rotate handler. Assert on quaternion.w (identity == 1); a single 60deg
     // rotateZ moves it off identity.
+    await resumePlay(page);
     const changed = await page.evaluate(() => {
-      controls.enabled = true;
       const before = heldMesh.quaternion.w;
       document.dispatchEvent(
         new MouseEvent("mousedown", { button: 2, bubbles: true }),
       );
-      const after = heldMesh.quaternion.w;
-      controls.enabled = false;
-      return before !== after;
+      return before !== heldMesh.quaternion.w;
     });
     expect(changed).toBe(true);
   });

@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
+  SPACE,
   W,
+  autoRepeat,
   bootGame,
   hDist,
   keyDown,
@@ -11,10 +13,6 @@ import {
   resumePlay,
   stepFrames,
 } from "./helpers";
-
-// `objects` is a page global; see the note in helpers.ts.
-declare const controls: any;
-declare const objects: any[];
 
 // Regression: input that lands while the game is PAUSED must not reach the
 // controls. Pre-fix, holding Space against the "Click to play" overlay launched
@@ -37,8 +35,8 @@ declare const objects: any[];
 // auto-repeat does against the overlay) then resume → the player climbed ~97
 // units per frame at 25 presses. A legitimate jump from the same spot is ~5.8
 // units on the first frame. Nothing goes NaN, so it lands the player in the same
-// featureless white-fog void as the prevTime teleport — THREE.Fog is opaque past
-// 750 units (js/7DFPS-2014.js:126) and the floor is only 200x200.
+// featureless white-fog void as the prevTime teleport (see
+// regression-pause-teleport.spec.ts for the fog geometry).
 //
 // The gate covers keydown ONLY. keyup deliberately stays ungated: a gated keyup
 // would let a movement key latch across a pause and never clear. The last two
@@ -78,30 +76,6 @@ test.describe("2014-7DFPS paused input gate", () => {
       return { standingY: p.y };
     });
 
-  /**
-   * Auto-repeat a key one press per frame, in-page. The interleaving matters:
-   * what re-arms canJump is a frame elapsing between presses, so a burst of
-   * keydowns inside a single evaluate would only ever bank one jump, even
-   * pre-fix.
-   */
-  const autoRepeat = (page: Page, keyCode: number, presses: number) =>
-    page.evaluate(
-      ([code, count]: number[]) =>
-        new Promise<void>((resolve) => {
-          let sent = 0;
-          const press = () => {
-            document.dispatchEvent(
-              new KeyboardEvent("keydown", { keyCode: code } as any),
-            );
-            sent += 1;
-            if (sent >= count) resolve();
-            else requestAnimationFrame(press);
-          };
-          requestAnimationFrame(press);
-        }),
-      [keyCode, presses],
-    );
-
   test("paused Space presses do not accumulate into a launch on resume", async ({
     page,
   }) => {
@@ -118,9 +92,12 @@ test.describe("2014-7DFPS paused input gate", () => {
     expect(Math.abs(parked.y - standingY)).toBeLessThan(1);
 
     await pausePlay(page);
-    // 12 presses bank 4200 in velocity.y pre-fix, ~70 units on the first resumed
-    // frame — still ~3.5x over the ceiling below, at half the wall-clock of 25.
-    await autoRepeat(page, 32, 12);
+    // Auto-repeat matters here: what re-arms canJump is a frame elapsing between
+    // presses, so a burst of keydowns inside a single evaluate would only ever
+    // bank one jump, even pre-fix. 12 presses bank 4200 in velocity.y pre-fix,
+    // ~70 units on the first resumed frame — still ~3.5x over the ceiling below,
+    // at half the wall-clock of 25.
+    await autoRepeat(page, SPACE, 12);
 
     const beforeResume = await readPosition(page);
     // Physics does not run while disabled, so the pause itself must not have
@@ -147,7 +124,7 @@ test.describe("2014-7DFPS paused input gate", () => {
     await stepFrames(page, 2);
 
     const before = await readPosition(page);
-    await keyDown(page, 32);
+    await keyDown(page, SPACE);
     await stepFrames(page, 2);
     const after = await readPosition(page);
 

@@ -4,7 +4,13 @@ import type { Page } from "@playwright/test";
 // classic <script> (js/7DFPS-2014.js), so it sits in the page's global lexical
 // scope — reachable by bare name inside page.evaluate(), but NOT as a property
 // of `window`. Declared here only to satisfy TypeScript; never read in Node.
-declare const controls: any;
+// `declare global` makes these visible to every spec that imports this module,
+// so specs need no per-file declare blocks.
+declare global {
+  const controls: any;
+  const heldMesh: any;
+  const objects: any[];
+}
 
 export const W = 87;
 export const SPACE = 32;
@@ -24,43 +30,61 @@ export const bootGame = async (page: Page, ready?: () => boolean) => {
   if (ready) await page.waitForFunction(ready);
 };
 
+// In-page rAF loop shared by stepFrames and autoRepeat: resolves after `count`
+// callbacks, optionally dispatching a keydown at the top of each one.
+const rafFrames = (page: Page, count: number, keyCode?: number) =>
+  page.evaluate(
+    (opts: { count: number; keyCode?: number }) =>
+      new Promise<void>((resolve) => {
+        let seen = 0;
+        const tick = () => {
+          if (opts.keyCode !== undefined)
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", { keyCode: opts.keyCode } as any),
+            );
+          seen += 1;
+          if (seen >= opts.count) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    { count, keyCode },
+  );
+
 /**
  * Resolves once `n` animation frames have been served. The game's own animate()
  * loop drives controls.update() on rAF, so awaiting rAF callbacks advances real
  * game frames.
  */
-export const stepFrames = (page: Page, n: number) =>
-  page.evaluate(
-    (count: number) =>
-      new Promise<void>((resolve) => {
-        let seen = 0;
-        const tick = () => {
-          seen += 1;
-          if (seen >= count) resolve();
-          else requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }),
-    n,
-  );
+export const stepFrames = (page: Page, n: number) => rafFrames(page, n);
+
+/**
+ * Auto-repeat a key one press per frame, in-page: each press is separated by a
+ * real rAF frame, unlike a burst of keydowns inside a single evaluate.
+ */
+export const autoRepeat = (page: Page, keyCode: number, presses: number) =>
+  rafFrames(page, presses, keyCode);
 
 /** Dispatch a raw key event at `document`, where the controls listen. */
-export const keyDown = (page: Page, keyCode: number) =>
-  page.evaluate((code: number) => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code } as any));
-  }, keyCode);
+const dispatchKey = (type: "keydown" | "keyup") => (page: Page, keyCode: number) =>
+  page.evaluate(
+    (opts: { type: string; keyCode: number }) => {
+      document.dispatchEvent(
+        new KeyboardEvent(opts.type, { keyCode: opts.keyCode } as any),
+      );
+    },
+    { type, keyCode },
+  );
 
-export const keyUp = (page: Page, keyCode: number) =>
-  page.evaluate((code: number) => {
-    document.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code } as any));
-  }, keyCode);
+export const keyDown = dispatchKey("keydown");
+export const keyUp = dispatchKey("keyup");
 
 /** Start play, hold W for `frames` real frames, then release it. */
 export const walkForward = async (page: Page, frames: number) => {
-  await page.evaluate(() => {
+  await page.evaluate((code: number) => {
     controls.enabled = true;
-    document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 87 } as any)); // W
-  });
+    document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code } as any));
+  }, W);
   await stepFrames(page, frames);
   await keyUp(page, W);
 };
