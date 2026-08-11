@@ -1,12 +1,5 @@
 import { test, expect } from "@playwright/test";
-
-// These globals are declared with `let`/`const` at the top level of a classic
-// <script> (js/7DFPS-2014.js), so they live in the page's global lexical scope
-// and are reachable by bare name inside page.evaluate(). Declared here only to
-// satisfy TypeScript; they are never read in the Node/test context.
-declare const controls: any;
-declare const triHexMeshes: any;
-declare const heldMesh: any;
+import { bootGame } from "./helpers";
 
 // Regression: mouse input must be gated on play state.
 //
@@ -20,42 +13,42 @@ declare const heldMesh: any;
 //     without bound (the source even comments "This keeps getting longer").
 //
 // Headless browsers cannot grant pointer lock, so controls.enabled stays false —
-// exactly the "not playing" state this test drives. PointerLockControls already
-// gates its own mousemove/update with `if (scope.enabled === false) return;`;
-// the fix applies the same guard to the mousedown handler.
+// exactly the "not playing" state this test drives. The fix registers the
+// handler through the same `whileEnabled` gate PointerLockControls uses for its
+// own play-only input.
 test.describe("2014-7DFPS input gating", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/index.html");
-    // Wait until init() has run and the game globals exist.
-    await page.waitForFunction(
-      () =>
-        typeof controls !== "undefined" &&
-        typeof triHexMeshes !== "undefined" &&
-        typeof heldMesh !== "undefined",
-    );
+    await bootGame(page);
   });
 
   test("characterization: pointer starts unlocked in headless", async ({
     page,
   }) => {
-    expect(await page.evaluate(() => controls.enabled)).toBe(false);
+    const state = await page.evaluate(() => ({
+      enabled: controls.enabled,
+      pieces: triHexMeshes.length,
+    }));
+    expect(state.enabled).toBe(false);
     // One held piece exists at startup, nothing spawned yet.
-    expect(await page.evaluate(() => triHexMeshes.length)).toBe(1);
+    expect(state.pieces).toBe(1);
   });
 
   test("left-click while unlocked does not shoot or spawn pieces", async ({
     page,
   }) => {
-    const before = await page.evaluate(() => triHexMeshes.length);
-    await page.evaluate(() => {
+    // dispatchEvent is synchronous, so before/dispatch/after all happen in one
+    // evaluate with no frame in between.
+    const { before, after } = await page.evaluate(() => {
+      const count = triHexMeshes.length;
       for (let i = 0; i < 12; i += 1) {
         document.dispatchEvent(
           new MouseEvent("mousedown", { button: 0, bubbles: true }),
         );
       }
+      return { before: count, after: triHexMeshes.length };
     });
     // Pre-fix this grew by 12; post-fix it must be unchanged.
-    expect(await page.evaluate(() => triHexMeshes.length)).toBe(before);
+    expect(after).toBe(before);
   });
 
   test("right-click while unlocked does not rotate the held piece", async ({
@@ -64,16 +57,17 @@ test.describe("2014-7DFPS input gating", () => {
     // Assert on quaternion.w (identity == 1), not Euler.z: rotateZ multiplies the
     // quaternion, and a click count summing to a multiple of 360deg would wrap
     // back to identity and hide the bug. 5 * 60deg = 300deg avoids that.
-    const before = await page.evaluate(() => heldMesh.quaternion.w);
-    await page.evaluate(() => {
+    const { before, after } = await page.evaluate(() => {
+      const w = heldMesh.quaternion.w;
       for (let i = 0; i < 5; i += 1) {
         document.dispatchEvent(
           new MouseEvent("mousedown", { button: 2, bubbles: true }),
         );
       }
+      return { before: w, after: heldMesh.quaternion.w };
     });
     // Pre-fix this rotated by 5 * 60deg (quaternion.w -> cos(150deg) ~= -0.866);
     // post-fix it must be unchanged (still identity, w == 1).
-    expect(await page.evaluate(() => heldMesh.quaternion.w)).toBeCloseTo(before, 10);
+    expect(after).toBeCloseTo(before, 10);
   });
 });

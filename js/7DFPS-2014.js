@@ -16,18 +16,24 @@ const instructions = document.getElementById("instructions");
 
 // http://www.html5rocks.com/en/tutorials/pointerlock/intro/
 
-const pointerlockchange = () => {
-  if (document.pointerLockElement === document.body) {
-    controls.enabled = true;
+// The single seam for the play/pause transition. The Playwright helpers
+// (tests/playtest/helpers.ts) drive this same function, so anything added to
+// the transition is exercised by the suite — don't inline it back into the
+// pointerlockchange handler.
+const setPlaying = (playing) => {
+  controls.enabled = playing;
 
+  if (playing) {
     blocker.style.display = "none";
   } else {
-    controls.enabled = false;
-
     blocker.style.display = "";
 
     instructions.style.display = "";
   }
+};
+
+const pointerlockchange = () => {
+  setPlaying(document.pointerLockElement === document.body);
 };
 
 const pointerlockerror = () => {
@@ -253,18 +259,16 @@ function rotateTriHexMesh(degrees) {
   heldMesh.rotateZ(-THREE.Math.degToRad(degrees));
 }
 
-// Mouse controls
+init();
+
+// Mouse controls. Weapon input is play-only — without the gate, the very click
+// on the "Click to play" overlay fired a shot and grew triHexMeshes without
+// bound. Routed through the controls' whileEnabled gate like every other
+// play-only handler, which is why this registers after init(): the gate lives
+// on the controls instance.
 document.addEventListener(
   "mousedown",
-  ({ button }) => {
-    // Only act on weapon input while the pointer is locked and the game is
-    // actually being played. Without this guard, clicking the "Click to play"
-    // overlay (or any click while unlocked) fired a shot/rotate and spawned
-    // pieces without bound. Mirrors the enabled-gate used everywhere in
-    // PointerLockControls.
-    if (!controls.enabled) {
-      return;
-    }
+  controls.whileEnabled(({ button }) => {
     if (button === 0) {
       // Shoot current piece
       shootTriHexMesh();
@@ -272,9 +276,8 @@ document.addEventListener(
       // Rotate current piece by degrees
       rotateTriHexMesh(60);
     }
-  },
+  }),
   false
 );
 
-init();
 animate();

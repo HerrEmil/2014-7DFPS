@@ -10,6 +10,8 @@ declare global {
   const controls: any;
   const heldMesh: any;
   const objects: any[];
+  const triHexMeshes: any[];
+  const setPlaying: (playing: boolean) => void;
 }
 
 export const W = 87;
@@ -21,13 +23,13 @@ export const SPACE = 32;
 export const TELEPORT_CEILING_UNITS = 5;
 
 /**
- * Load the game and wait until it has booted. `ready` is an extra in-page
- * predicate for specs that need more than `controls` to exist.
+ * Load the game and wait until it has booted. init() assigns every game global
+ * in one synchronous script run and waitForFunction polls on rAF, which cannot
+ * observe a mid-script state — so once `controls` exists, they all do.
  */
-export const bootGame = async (page: Page, ready?: () => boolean) => {
+export const bootGame = async (page: Page) => {
   await page.goto("/index.html");
   await page.waitForFunction(() => typeof controls !== "undefined");
-  if (ready) await page.waitForFunction(ready);
 };
 
 // In-page rAF loop shared by stepFrames and autoRepeat: resolves after `count`
@@ -79,33 +81,32 @@ const dispatchKey = (type: "keydown" | "keyup") => (page: Page, keyCode: number)
 export const keyDown = dispatchKey("keydown");
 export const keyUp = dispatchKey("keyup");
 
-/** Start play, hold W for `frames` real frames, then release it. */
-export const walkForward = async (page: Page, frames: number) => {
-  await page.evaluate((code: number) => {
-    controls.enabled = true;
-    document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code } as any));
-  }, W);
-  await stepFrames(page, frames);
-  await keyUp(page, W);
-};
-
 /**
- * What pressing ESC does: pointerlockchange sets controls.enabled = false.
- * Returns the position at the instant of pausing, read in the same round-trip
- * so no frame can slip in between and blur the before/after comparison.
+ * What pressing ESC does, driven through the game's own play/pause seam
+ * (setPlaying, the body of the pointerlockchange handler). Returns the position
+ * at the instant of pausing, read in the same round-trip so no frame can slip
+ * in between and blur the before/after comparison.
  */
 export const pausePlay = (page: Page) =>
   page.evaluate(() => {
-    controls.enabled = false;
+    setPlaying(false);
     const p = controls.getObject().position;
     return { x: p.x, y: p.y, z: p.z };
   });
 
-/** What clicking the "Click to play" overlay does. */
+/** What clicking the "Click to play" overlay does, through the same seam. */
 export const resumePlay = (page: Page) =>
   page.evaluate(() => {
-    controls.enabled = true;
+    setPlaying(true);
   });
+
+/** Start play, hold W for `frames` real frames, then release it. */
+export const walkForward = async (page: Page, frames: number) => {
+  await resumePlay(page);
+  await keyDown(page, W);
+  await stepFrames(page, frames);
+  await keyUp(page, W);
+};
 
 export const readPosition = (page: Page) =>
   page.evaluate(() => {

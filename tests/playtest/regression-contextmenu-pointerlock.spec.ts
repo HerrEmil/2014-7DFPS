@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { bootGame, resumePlay } from "./helpers";
 
 // Regression: the right-click context menu must be suppressed WHILE PLAYING.
@@ -22,42 +23,38 @@ import { bootGame, resumePlay } from "./helpers";
 // same technique the existing input-gating ledger entry used to verify the
 // mousedown gate does not over-gate.
 test.describe("2014-7DFPS right-click context menu gating", () => {
+  // One dispatcher for both gating tests — the pair must exercise the SAME
+  // event or the positive/negative assertions stop cutting both ways.
+  const contextMenuPrevented = (page: Page) =>
+    page.evaluate(() => {
+      const ev = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    });
+
   test.beforeEach(async ({ page }) => {
-    await bootGame(page, () => typeof heldMesh !== "undefined");
+    await bootGame(page);
   });
 
   test("right-click while playing suppresses the browser context menu", async ({
     page,
   }) => {
     await resumePlay(page);
-    const prevented = await page.evaluate(() => {
-      const ev = new MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-      });
-      document.dispatchEvent(ev);
-      return ev.defaultPrevented;
-    });
     // Pre-fix: no contextmenu handler → default NOT prevented → menu pops →
     // pointer lock lost. Post-fix: the enabled-gated handler prevents it.
-    expect(prevented).toBe(true);
+    expect(await contextMenuPrevented(page)).toBe(true);
   });
 
   test("right-click while NOT playing leaves the browser menu available", async ({
     page,
   }) => {
-    const prevented = await page.evaluate(() => {
-      // controls.enabled is false here (headless idle / "Click to play" overlay).
-      const ev = new MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-      });
-      document.dispatchEvent(ev);
-      return ev.defaultPrevented;
-    });
+    // controls.enabled is false here (headless idle / "Click to play" overlay).
     // The guard must not over-reach: while unlocked the normal context menu
     // must still be available (defaultPrevented stays false).
-    expect(prevented).toBe(false);
+    expect(await contextMenuPrevented(page)).toBe(false);
   });
 
   test("rotate control still fires on right-click during play", async ({

@@ -43,10 +43,7 @@ import {
 // tests here pin both sides of that asymmetry.
 test.describe("2014-7DFPS paused input gate", () => {
   test.beforeEach(async ({ page }) => {
-    await bootGame(
-      page,
-      () => typeof objects !== "undefined" && objects.length > 0,
-    );
+    await bootGame(page);
   });
 
   // Teleport the player to stand on top of a box. Boxes are 20x20x20 with their
@@ -72,7 +69,7 @@ test.describe("2014-7DFPS paused input gate", () => {
       );
       const p = controls.getObject().position;
       p.set(box.position.x, box.position.y + 25, box.position.z);
-      controls.enabled = true;
+      setPlaying(true);
       return { standingY: p.y };
     });
 

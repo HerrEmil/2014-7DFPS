@@ -138,6 +138,10 @@ THREE.PointerLockControls = function ( camera ) {
 
 	this.enabled = false;
 
+	// Exposed so game-side play-only handlers (js/7DFPS-2014.js) register
+	// through the same gate instead of hand-checking `enabled`.
+	this.whileEnabled = whileEnabled;
+
 	this.getObject = function () {
 
 		return yawObject;
