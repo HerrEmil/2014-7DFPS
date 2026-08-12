@@ -22,22 +22,20 @@ const instructions = document.getElementById("instructions");
 // pointerlockchange handler.
 const setPlaying = (playing) => {
   controls.enabled = playing;
-
-  if (playing) {
-    blocker.style.display = "none";
-  } else {
-    blocker.style.display = "";
-
-    instructions.style.display = "";
-  }
+  blocker.style.display = playing ? "none" : "";
+  // Asymmetric on purpose: pausing re-shows the instructions, but starting play
+  // does not hide them — the click handler below already did that.
+  if (!playing) instructions.style.display = "";
 };
 
 const pointerlockchange = () => {
   setPlaying(document.pointerLockElement === document.body);
 };
 
+// A failed lock request is a pause: the overlay must come back. Routed through
+// the seam so it cannot drift from the pointerlockchange path.
 const pointerlockerror = () => {
-  instructions.style.display = "";
+  setPlaying(false);
 };
 
 // Hook pointer lock state change events
@@ -140,6 +138,24 @@ function init() {
 
   controls = new THREE.PointerLockControls(camera);
   scene.add(controls.getObject());
+
+  // Weapon input is play-only, so it registers through the controls' own
+  // whileEnabled gate rather than hand-checking `enabled`. Bound here, where the
+  // gate comes into existence, so the dependency is lexical and cannot be
+  // violated by adding a handler elsewhere in the file.
+  document.addEventListener(
+    "mousedown",
+    controls.whileEnabled(({ button }) => {
+      if (button === 0) {
+        // Shoot current piece
+        shootTriHexMesh();
+      } else if (button === 2) {
+        // Rotate current piece by degrees
+        rotateTriHexMesh(60);
+      }
+    }),
+    false
+  );
 
   raycaster = new THREE.Raycaster(
     new THREE.Vector3(),
@@ -260,24 +276,4 @@ function rotateTriHexMesh(degrees) {
 }
 
 init();
-
-// Mouse controls. Weapon input is play-only — without the gate, the very click
-// on the "Click to play" overlay fired a shot and grew triHexMeshes without
-// bound. Routed through the controls' whileEnabled gate like every other
-// play-only handler, which is why this registers after init(): the gate lives
-// on the controls instance.
-document.addEventListener(
-  "mousedown",
-  controls.whileEnabled(({ button }) => {
-    if (button === 0) {
-      // Shoot current piece
-      shootTriHexMesh();
-    } else if (button === 2) {
-      // Rotate current piece by degrees
-      rotateTriHexMesh(60);
-    }
-  }),
-  false
-);
-
 animate();
