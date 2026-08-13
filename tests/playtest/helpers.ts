@@ -24,7 +24,8 @@ export const TELEPORT_CEILING_UNITS = 5;
 
 /**
  * Load the game and wait until it has booted. init() assigns every game global
- * in one synchronous run, so once `controls` exists they all do.
+ * in one synchronous run and waitForFunction polls on rAF, which cannot observe
+ * a mid-script state — so once `controls` exists, they all do.
  */
 export const bootGame = async (page: Page) => {
   await page.goto("/index.html");

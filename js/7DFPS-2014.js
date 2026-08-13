@@ -23,24 +23,18 @@ const instructions = document.getElementById("instructions");
 const setPlaying = (playing) => {
   controls.enabled = playing;
   blocker.style.display = playing ? "none" : "";
-  // Asymmetric on purpose: pausing re-shows the instructions, but starting play
-  // does not hide them — the click handler below already did that.
-  if (!playing) instructions.style.display = "";
+  instructions.style.display = playing ? "none" : "";
 };
 
 const pointerlockchange = () => {
   setPlaying(document.pointerLockElement === document.body);
 };
 
-// A failed lock request is a pause: the overlay must come back. Routed through
-// the seam so it cannot drift from the pointerlockchange path.
-const pointerlockerror = () => {
-  setPlaying(false);
-};
-
-// Hook pointer lock state change events
+// Hook pointer lock state change events. A failed lock request is just a pause:
+// pointerLockElement is null, so the same derivation yields false — one place
+// decides whether the game is playing.
 document.addEventListener("pointerlockchange", pointerlockchange, false);
-document.addEventListener("pointerlockerror", pointerlockerror, false);
+document.addEventListener("pointerlockerror", pointerlockchange, false);
 
 instructions.addEventListener(
   "click",
@@ -140,9 +134,8 @@ function init() {
   scene.add(controls.getObject());
 
   // Weapon input is play-only, so it registers through the controls' own
-  // whileEnabled gate rather than hand-checking `enabled`. Bound here, where the
-  // gate comes into existence, so the dependency is lexical and cannot be
-  // violated by adding a handler elsewhere in the file.
+  // whileEnabled gate rather than hand-checking `enabled`. Bound here because
+  // the gate only exists once `controls` does.
   document.addEventListener(
     "mousedown",
     controls.whileEnabled(({ button }) => {
