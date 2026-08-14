@@ -19,28 +19,28 @@ const instructions = document.getElementById("instructions");
 // The single seam for the play/pause transition. The Playwright helpers
 // (tests/playtest/helpers.ts) drive this same function, so anything added to
 // the transition is exercised by the suite — don't inline it back into the
-// pointerlockchange handler.
+// listener below. #instructions sits inside #blocker, so hiding the blocker
+// hides the whole overlay: one element carries the paused state.
 const setPlaying = (playing) => {
   controls.enabled = playing;
   blocker.style.display = playing ? "none" : "";
-  instructions.style.display = playing ? "none" : "";
 };
 
-const pointerlockchange = () => {
+// Named for the job rather than one event: the body derives play state from
+// pointerLockElement, and a failed lock request leaves it null, so the same
+// derivation already yields false.
+const syncPlaying = () => {
   setPlaying(document.pointerLockElement === document.body);
 };
 
-// Hook pointer lock state change events. A failed lock request is just a pause:
-// pointerLockElement is null, so the same derivation yields false — one place
-// decides whether the game is playing.
-document.addEventListener("pointerlockchange", pointerlockchange, false);
-document.addEventListener("pointerlockerror", pointerlockchange, false);
+document.addEventListener("pointerlockchange", syncPlaying, false);
+document.addEventListener("pointerlockerror", syncPlaying, false);
 
+// The overlay only asks for the lock. What that does to the display is derived
+// when the browser answers, so a rejected request needs no undo here.
 instructions.addEventListener(
   "click",
   () => {
-    instructions.style.display = "none";
-    // Ask the browser to lock the pointer
     document.body.requestPointerLock();
   },
   false

@@ -83,7 +83,7 @@ export const keyUp = dispatchKey("keyup");
 
 /**
  * What pressing ESC does, driven through the game's own play/pause seam
- * (setPlaying, the body of the pointerlockchange handler). Returns the position
+ * (setPlaying, the body of the pointer-lock listeners). Returns the position
  * at the instant of pausing, read in the same round-trip so no frame can slip
  * in between and blur the before/after comparison.
  */
@@ -94,7 +94,11 @@ export const pausePlay = (page: Page) =>
     return { x: p.x, y: p.y, z: p.z };
   });
 
-/** What clicking the "Click to play" overlay does, through the same seam. */
+/**
+ * The state a granted pointer lock lands in — where clicking the "Click to
+ * play" overlay ends up, reached through the same seam. Playwright cannot grant
+ * a real lock, so the seam is driven directly.
+ */
 export const resumePlay = (page: Page) =>
   page.evaluate(() => {
     setPlaying(true);
