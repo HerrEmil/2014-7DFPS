@@ -11,34 +11,33 @@ const objects = [];
 
 let raycaster;
 
+// The whole overlay: the "Click to play" text sits inside it, so this one
+// element carries the paused state.
 const blocker = document.getElementById("blocker");
-const instructions = document.getElementById("instructions");
 
 // http://www.html5rocks.com/en/tutorials/pointerlock/intro/
 
 // The single seam for the play/pause transition. The Playwright helpers
 // (tests/playtest/helpers.ts) drive this same function, so anything added to
 // the transition is exercised by the suite — don't inline it back into the
-// listener below. #instructions sits inside #blocker, so hiding the blocker
-// hides the whole overlay: one element carries the paused state.
+// listener below.
 const setPlaying = (playing) => {
   controls.enabled = playing;
   blocker.style.display = playing ? "none" : "";
 };
 
-// Named for the job rather than one event: the body derives play state from
-// pointerLockElement, and a failed lock request leaves it null, so the same
-// derivation already yields false.
 const syncPlaying = () => {
   setPlaying(document.pointerLockElement === document.body);
 };
 
+// A failed lock request is just a pause: pointerLockElement is null, so the
+// same derivation yields false — one place decides whether the game is playing.
+// That is also why the overlay below only ever asks for the lock: what the
+// answer does to the display is derived here, so a rejection needs no undo.
 document.addEventListener("pointerlockchange", syncPlaying, false);
 document.addEventListener("pointerlockerror", syncPlaying, false);
 
-// The overlay only asks for the lock. What that does to the display is derived
-// when the browser answers, so a rejected request needs no undo here.
-instructions.addEventListener(
+blocker.addEventListener(
   "click",
   () => {
     document.body.requestPointerLock();
