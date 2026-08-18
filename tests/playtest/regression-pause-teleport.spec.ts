@@ -20,7 +20,7 @@ import {
 // displacement with delta^2. A 3s pause moved the player ~3900 units in one
 // frame, against a normal frame of ~0.336. Nothing goes NaN, which is why it
 // hid for so long, but THREE.Fog is opaque white past 750 units
-// (js/7DFPS-2014.js:126) and the floor is only 200x200, so the player lands in
+// (THREE.Fog in init()) and the floor is only 200x200, so the player lands in
 // a featureless void with no landmark to navigate back by. Softlock-grade, from
 // the most ordinary pointer-lock interaction there is: press ESC, come back.
 //

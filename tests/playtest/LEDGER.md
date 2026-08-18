@@ -38,9 +38,10 @@ this meant:
   * every click while unlocked spawned/detached another mesh with no bound —
     10 unlocked left-clicks grew `triHexMeshes` 1 → 11 (the source even comments
     *"This keeps getting longer, should have max amount of shots"*).
-*Root-cause fix:* added the same `if (!controls.enabled) return;` guard that
-`PointerLockControls` uses throughout its own mousemove/update handlers, so
-weapon input only acts while the game is actually being played.
+*Root-cause fix:* the weapon handler registers through the same `whileEnabled`
+gate `PointerLockControls` uses for its own play-only handlers (initially an
+inline `if (!controls.enabled) return;`, since consolidated at the registration
+site), so weapon input only acts while the game is actually being played.
 
 **Regression test:** `regression-input-gating.spec.ts` — drives synthetic
 `mousedown` while unlocked and asserts `triHexMeshes.length` (left) and

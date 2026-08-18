@@ -138,8 +138,8 @@ THREE.PointerLockControls = function ( camera ) {
 
 	this.enabled = false;
 
-	// Exposed so game-side play-only handlers (js/7DFPS-2014.js) register
-	// through the same gate instead of hand-checking `enabled`.
+	// Diverges from upstream mrdoob: exposed so any play-only handler outside
+	// this file registers through the same gate, at the registration site.
 	this.whileEnabled = whileEnabled;
 
 	this.getObject = function () {

@@ -1,6 +1,5 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import { bootGame, resumePlay } from "./helpers";
+import { test, expect, type Page } from "@playwright/test";
+import { bootGame, clickProbe, resumePlay } from "./helpers";
 
 // Regression: the right-click context menu must be suppressed WHILE PLAYING.
 //
@@ -64,13 +63,7 @@ test.describe("2014-7DFPS right-click context menu gating", () => {
     // rotate handler. Assert on quaternion.w (identity == 1); a single 60deg
     // rotateZ moves it off identity.
     await resumePlay(page);
-    const changed = await page.evaluate(() => {
-      const before = heldMesh.quaternion.w;
-      document.dispatchEvent(
-        new MouseEvent("mousedown", { button: 2, bubbles: true }),
-      );
-      return before !== heldMesh.quaternion.w;
-    });
-    expect(changed).toBe(true);
+    const { before, after } = await clickProbe(page, 2, 1);
+    expect(after.rotation).not.toBe(before.rotation);
   });
 });

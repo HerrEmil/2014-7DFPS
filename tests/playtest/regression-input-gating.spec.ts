@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { bootGame } from "./helpers";
+import { bootGame, clickProbe } from "./helpers";
 
 // Regression: mouse input must be gated on play state.
 //
@@ -24,31 +24,21 @@ test.describe("2014-7DFPS input gating", () => {
   test("characterization: pointer starts unlocked in headless", async ({
     page,
   }) => {
-    const state = await page.evaluate(() => ({
+    const { enabled, pieces } = await page.evaluate(() => ({
       enabled: controls.enabled,
       pieces: triHexMeshes.length,
     }));
-    expect(state.enabled).toBe(false);
+    expect(enabled).toBe(false);
     // One held piece exists at startup, nothing spawned yet.
-    expect(state.pieces).toBe(1);
+    expect(pieces).toBe(1);
   });
 
   test("left-click while unlocked does not shoot or spawn pieces", async ({
     page,
   }) => {
-    // dispatchEvent is synchronous, so before/dispatch/after all happen in one
-    // evaluate with no frame in between.
-    const { before, after } = await page.evaluate(() => {
-      const count = triHexMeshes.length;
-      for (let i = 0; i < 12; i += 1) {
-        document.dispatchEvent(
-          new MouseEvent("mousedown", { button: 0, bubbles: true }),
-        );
-      }
-      return { before: count, after: triHexMeshes.length };
-    });
+    const { before, after } = await clickProbe(page, 0, 12);
     // Pre-fix this grew by 12; post-fix it must be unchanged.
-    expect(after).toBe(before);
+    expect(after.pieces).toBe(before.pieces);
   });
 
   test("right-click while unlocked does not rotate the held piece", async ({
@@ -57,17 +47,9 @@ test.describe("2014-7DFPS input gating", () => {
     // Assert on quaternion.w (identity == 1), not Euler.z: rotateZ multiplies the
     // quaternion, and a click count summing to a multiple of 360deg would wrap
     // back to identity and hide the bug. 5 * 60deg = 300deg avoids that.
-    const { before, after } = await page.evaluate(() => {
-      const w = heldMesh.quaternion.w;
-      for (let i = 0; i < 5; i += 1) {
-        document.dispatchEvent(
-          new MouseEvent("mousedown", { button: 2, bubbles: true }),
-        );
-      }
-      return { before: w, after: heldMesh.quaternion.w };
-    });
+    const { before, after } = await clickProbe(page, 2, 5);
     // Pre-fix this rotated by 5 * 60deg (quaternion.w -> cos(150deg) ~= -0.866);
     // post-fix it must be unchanged (still identity, w == 1).
-    expect(after).toBeCloseTo(before, 10);
+    expect(after.rotation).toBeCloseTo(before.rotation, 10);
   });
 });

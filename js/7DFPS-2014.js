@@ -11,29 +11,21 @@ const objects = [];
 
 let raycaster;
 
-// The whole overlay: the "Click to play" text sits inside it, so this one
-// element carries the paused state.
 const blocker = document.getElementById("blocker");
 
 // http://www.html5rocks.com/en/tutorials/pointerlock/intro/
 
-// The single seam for the play/pause transition. The Playwright helpers
-// (tests/playtest/helpers.ts) drive this same function, so anything added to
-// the transition is exercised by the suite — don't inline it back into the
-// listener below.
+// The one place play state is written, so `controls.enabled` and the overlay
+// can't drift apart. The Playwright helpers drive this same function.
 const setPlaying = (playing) => {
   controls.enabled = playing;
   blocker.style.display = playing ? "none" : "";
 };
 
-const syncPlaying = () => {
+const syncPlaying = () =>
   setPlaying(document.pointerLockElement === document.body);
-};
 
-// A failed lock request is just a pause: pointerLockElement is null, so the
-// same derivation yields false — one place decides whether the game is playing.
-// That is also why the overlay below only ever asks for the lock: what the
-// answer does to the display is derived here, so a rejection needs no undo.
+// A failed lock leaves pointerLockElement null, so the same derivation pauses.
 document.addEventListener("pointerlockchange", syncPlaying, false);
 document.addEventListener("pointerlockerror", syncPlaying, false);
 
@@ -44,6 +36,18 @@ blocker.addEventListener(
   },
   false
 );
+
+// Weapon input; bound in init() through controls.whileEnabled, which only
+// exists once `controls` does.
+const onWeaponMouseDown = ({ button }) => {
+  if (button === 0) {
+    // Shoot current piece
+    shootTriHexMesh();
+  } else if (button === 2) {
+    // Rotate current piece by degrees
+    rotateTriHexMesh(60);
+  }
+};
 
 // Doggy texture, shared by the floor, the boxes and the triHex pieces
 const doggyTexture = THREE.ImageUtils.loadTexture("textures/b7e.jpg");
@@ -132,20 +136,9 @@ function init() {
   controls = new THREE.PointerLockControls(camera);
   scene.add(controls.getObject());
 
-  // Weapon input is play-only, so it registers through the controls' own
-  // whileEnabled gate rather than hand-checking `enabled`. Bound here because
-  // the gate only exists once `controls` does.
   document.addEventListener(
     "mousedown",
-    controls.whileEnabled(({ button }) => {
-      if (button === 0) {
-        // Shoot current piece
-        shootTriHexMesh();
-      } else if (button === 2) {
-        // Rotate current piece by degrees
-        rotateTriHexMesh(60);
-      }
-    }),
+    controls.whileEnabled(onWeaponMouseDown),
     false
   );
 

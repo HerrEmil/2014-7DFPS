@@ -48,7 +48,7 @@ test.describe("2014-7DFPS paused input gate", () => {
 
   // Teleport the player to stand on top of a box. Boxes are 20x20x20 with their
   // centre at box.position.y, so the top face is box.position.y + 10. The ground
-  // raycast (js/7DFPS-2014.js:220-223) starts at player.y - 10, points down, and
+  // raycast (in animate()) starts at player.y - 10, points down, and
   // has far = 10. So the ray origin must sit ABOVE the top face and within 10
   // units of it: origin in [top, top + 10], i.e. player.y in
   // [box.position.y + 20, box.position.y + 30].
@@ -60,7 +60,7 @@ test.describe("2014-7DFPS paused input gate", () => {
   // a back-facing bottom face — so they drop straight through it instead of
   // standing on it.
   //
-  // Box positions are randomised at init (js/7DFPS-2014.js:159-169), so read the
+  // Box positions are randomised in init() (js/7DFPS-2014.js), so read the
   // real coordinates rather than hardcoding them.
   const parkOnBox = (page: Page) =>
     page.evaluate(() => {

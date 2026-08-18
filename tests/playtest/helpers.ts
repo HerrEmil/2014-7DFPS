@@ -23,13 +23,12 @@ export const SPACE = 32;
 export const TELEPORT_CEILING_UNITS = 5;
 
 /**
- * Load the game and wait until it has booted. init() assigns every game global
- * in one synchronous run and waitForFunction polls on rAF, which cannot observe
- * a mid-script state — so once `controls` exists, they all do.
+ * Load the game and wait until init() has run — the canvas is the last thing
+ * it appends, so every game global exists once it is in the DOM.
  */
 export const bootGame = async (page: Page) => {
   await page.goto("/index.html");
-  await page.waitForFunction(() => typeof controls !== "undefined");
+  await page.waitForFunction(() => document.querySelector("canvas") !== null);
 };
 
 // In-page rAF loop shared by stepFrames and autoRepeat: resolves after `count`
@@ -81,27 +80,29 @@ const dispatchKey = (type: "keydown" | "keyup") => (page: Page, keyCode: number)
 export const keyDown = dispatchKey("keydown");
 export const keyUp = dispatchKey("keyup");
 
-/**
- * What pressing ESC does, driven through the game's own play/pause seam
- * (setPlaying). Returns the position at the instant of pausing, read in the
- * same round-trip so no frame can slip in between and blur the before/after
- * comparison.
- */
-export const pausePlay = (page: Page) =>
+export const readPosition = (page: Page) =>
   page.evaluate(() => {
-    setPlaying(false);
     const p = controls.getObject().position;
     return { x: p.x, y: p.y, z: p.z };
   });
 
 /**
- * What clicking the "Click to play" overlay does, through the same seam.
- * Playwright cannot grant a real pointer lock, so the seam is driven directly.
+ * Drive the game's own play/pause seam. Playwright cannot grant a real pointer
+ * lock, so this stands in for the click-to-play and ESC transitions.
  */
-export const resumePlay = (page: Page) =>
-  page.evaluate(() => {
-    setPlaying(true);
-  });
+const setPlay = (playing: boolean) => (page: Page) =>
+  page.evaluate((p: boolean) => setPlaying(p), playing);
+
+export const resumePlay = setPlay(true);
+
+/**
+ * Pause and return the position — stable from here on, since update() is a
+ * no-op while paused.
+ */
+export const pausePlay = async (page: Page) => {
+  await setPlay(false)(page);
+  return readPosition(page);
+};
 
 /** Start play, hold W for `frames` real frames, then release it. */
 export const walkForward = async (page: Page, frames: number) => {
@@ -111,11 +112,28 @@ export const walkForward = async (page: Page, frames: number) => {
   await keyUp(page, W);
 };
 
-export const readPosition = (page: Page) =>
-  page.evaluate(() => {
-    const p = controls.getObject().position;
-    return { x: p.x, y: p.y, z: p.z };
-  });
+/**
+ * Dispatch `presses` mousedowns of `button` at `document` and report the weapon
+ * state before/after. One round-trip: dispatchEvent is synchronous, so no frame
+ * lands between the two reads.
+ */
+export const clickProbe = (page: Page, button: number, presses: number) =>
+  page.evaluate(
+    (opts: { button: number; presses: number }) => {
+      const snapshot = () => ({
+        pieces: triHexMeshes.length,
+        rotation: heldMesh.quaternion.w as number,
+      });
+      const before = snapshot();
+      for (let i = 0; i < opts.presses; i += 1) {
+        document.dispatchEvent(
+          new MouseEvent("mousedown", { button: opts.button, bubbles: true }),
+        );
+      }
+      return { before, after: snapshot() };
+    },
+    { button, presses },
+  );
 
 /** Horizontal (x/z) distance between two positions. */
 export const hDist = (
