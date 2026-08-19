@@ -87,20 +87,20 @@ export const readPosition = (page: Page) =>
   });
 
 /**
- * Drive the game's own play/pause seam. Playwright cannot grant a real pointer
- * lock, so this stands in for the click-to-play and ESC transitions.
+ * What clicking the "Click to play" overlay does, driven through the game's own
+ * play/pause seam. Playwright cannot grant a real pointer lock, so the seam is
+ * driven directly.
  */
-const setPlay = (playing: boolean) => (page: Page) =>
-  page.evaluate((p: boolean) => setPlaying(p), playing);
-
-export const resumePlay = setPlay(true);
+export const resumePlay = (page: Page) =>
+  page.evaluate(() => setPlaying(true));
 
 /**
- * Pause and return the position — stable from here on, since update() is a
- * no-op while paused.
+ * What pressing ESC does, through the same seam, plus the position at the
+ * instant of pausing — stable from here on, since update() is a no-op once
+ * paused.
  */
 export const pausePlay = async (page: Page) => {
-  await setPlay(false)(page);
+  await page.evaluate(() => setPlaying(false));
   return readPosition(page);
 };
 

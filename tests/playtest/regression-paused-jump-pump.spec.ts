@@ -1,5 +1,4 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   SPACE,
   W,
@@ -48,9 +47,9 @@ test.describe("2014-7DFPS paused input gate", () => {
 
   // Teleport the player to stand on top of a box. Boxes are 20x20x20 with their
   // centre at box.position.y, so the top face is box.position.y + 10. The ground
-  // raycast (in animate()) starts at player.y - 10, points down, and
-  // has far = 10. So the ray origin must sit ABOVE the top face and within 10
-  // units of it: origin in [top, top + 10], i.e. player.y in
+  // raycast (in animate(), js/7DFPS-2014.js) starts at player.y - 10, points
+  // down, and has far = 10. So the ray origin must sit ABOVE the top face and
+  // within 10 units of it: origin in [top, top + 10], i.e. player.y in
   // [box.position.y + 20, box.position.y + 30].
   //
   // +25 sits in the middle of that band (the ray hits the top face at t = 5).
@@ -62,16 +61,22 @@ test.describe("2014-7DFPS paused input gate", () => {
   //
   // Box positions are randomised in init() (js/7DFPS-2014.js), so read the
   // real coordinates rather than hardcoding them.
-  const parkOnBox = (page: Page) =>
-    page.evaluate(() => {
+  //
+  // Resuming goes through the shared seam rather than assigning play state in
+  // the evaluate. update() is a no-op while paused, so the extra round-trip
+  // cannot let a frame move anyone in between.
+  const parkOnBox = async (page: Page) => {
+    const parked = await page.evaluate(() => {
       const box = objects.reduce((tallest: any, candidate: any) =>
         candidate.position.y > tallest.position.y ? candidate : tallest,
       );
       const p = controls.getObject().position;
       p.set(box.position.x, box.position.y + 25, box.position.z);
-      setPlaying(true);
       return { standingY: p.y };
     });
+    await resumePlay(page);
+    return parked;
+  };
 
   test("paused Space presses do not accumulate into a launch on resume", async ({
     page,

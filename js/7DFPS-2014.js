@@ -16,7 +16,8 @@ const blocker = document.getElementById("blocker");
 // http://www.html5rocks.com/en/tutorials/pointerlock/intro/
 
 // The one place play state is written, so `controls.enabled` and the overlay
-// can't drift apart. The Playwright helpers drive this same function.
+// can't drift apart — and the seam the Playwright helpers drive, so anything
+// added here is exercised by the suite. Don't inline it back into the listener.
 const setPlaying = (playing) => {
   controls.enabled = playing;
   blocker.style.display = playing ? "none" : "";
@@ -36,18 +37,6 @@ blocker.addEventListener(
   },
   false
 );
-
-// Weapon input; bound in init() through controls.whileEnabled, which only
-// exists once `controls` does.
-const onWeaponMouseDown = ({ button }) => {
-  if (button === 0) {
-    // Shoot current piece
-    shootTriHexMesh();
-  } else if (button === 2) {
-    // Rotate current piece by degrees
-    rotateTriHexMesh(60);
-  }
-};
 
 // Doggy texture, shared by the floor, the boxes and the triHex pieces
 const doggyTexture = THREE.ImageUtils.loadTexture("textures/b7e.jpg");
@@ -136,9 +125,20 @@ function init() {
   controls = new THREE.PointerLockControls(camera);
   scene.add(controls.getObject());
 
+  // Weapon input is play-only, so it registers through the controls' own
+  // whileEnabled gate rather than hand-checking `enabled`. Bound here because
+  // the gate only exists once `controls` does.
   document.addEventListener(
     "mousedown",
-    controls.whileEnabled(onWeaponMouseDown),
+    controls.whileEnabled(({ button }) => {
+      if (button === 0) {
+        // Shoot current piece
+        shootTriHexMesh();
+      } else if (button === 2) {
+        // Rotate current piece by degrees
+        rotateTriHexMesh(60);
+      }
+    }),
     false
   );
 

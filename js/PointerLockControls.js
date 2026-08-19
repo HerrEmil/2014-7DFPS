@@ -138,8 +138,8 @@ THREE.PointerLockControls = function ( camera ) {
 
 	this.enabled = false;
 
-	// Diverges from upstream mrdoob: exposed so any play-only handler outside
-	// this file registers through the same gate, at the registration site.
+	// Exposed so play-only handlers defined outside this file register through
+	// the same gate. Rationale at the definition above.
 	this.whileEnabled = whileEnabled;
 
 	this.getObject = function () {
