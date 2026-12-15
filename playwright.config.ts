@@ -12,10 +12,14 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  reporter: "list",
+  // Local runs keep evidence a human can look at: an HTML report in
+  // playwright-report/ (never auto-opened) and, under test-results/, a
+  // screenshot per test plus a trace for any failure. CI is unchanged.
+  reporter: process.env.CI ? "list" : [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: `http://localhost:${PORT}`,
-    trace: "on-first-retry",
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
+    screenshot: process.env.CI ? "off" : "on",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
