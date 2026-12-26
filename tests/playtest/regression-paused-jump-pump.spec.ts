@@ -172,12 +172,14 @@ test.describe("2014-7DFPS paused input gate", () => {
     await keyUp(page, W);
 
     await resumePlay(page);
-    await stepFrames(page, 20);
+    await stepFrames(page, 60);
     const resumed = await readPosition(page);
 
     // Residual momentum is expected and correct (velocity deliberately survives
-    // a pause), but it decays. A still-latched key would keep applying 400/s and
-    // travel far further than the coast-down.
-    expect(hDist(resumed, paused)).toBeLessThan(15);
+    // a pause), but it decays: walking speed tops out at 400 / DAMPING = 40
+    // units/s, so a coast-down can never cover more than 40 / DAMPING = 4 units,
+    // however many frames it gets. A still-latched key keeps walking at up to
+    // 40 units/s instead: ~20 units over these 60 frames.
+    expect(hDist(resumed, paused)).toBeLessThan(5);
   });
 });
