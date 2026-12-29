@@ -53,3 +53,40 @@ test.describe("2014-7DFPS input gating", () => {
     expect(after.rotation).toBeCloseTo(before.rotation, 10);
   });
 });
+
+test("fired pieces keep their 60 Hz speed and stop while unlocked", async ({ page }) => {
+  await bootGame(page);
+  const distances = await page.evaluate(async () => {
+    // Drive the real animation loop with known frame durations, regardless of
+    // how fast the test machine can draw WebGL frames.
+    let now = performance.now();
+    performance.now = () => now;
+    setPlaying(true);
+    document.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
+    const [shot] = triHexMeshes;
+    const frame = async (ms: number) => {
+      const z = shot.position.z;
+      now += ms;
+      await new Promise(requestAnimationFrame);
+      return z - shot.position.z;
+    };
+    const normal = await frame(1000 / 60);
+    const slow = await frame(1000 / 30);
+    const fast = await frame(1000 / 120);
+    setPlaying(false);
+    const paused = await frame(500);
+    now += 3000; // A background tab may deliver no frames at all.
+    setPlaying(true);
+    const resumed = await frame(1000 / 60);
+    const stalled = await frame(1000);
+    return { normal, slow, fast, paused, resumed, stalled, held: heldMesh.position.z };
+  });
+
+  expect(distances.normal).toBeCloseTo(1);
+  expect(distances.slow).toBeCloseTo(2);
+  expect(distances.fast).toBeCloseTo(0.5);
+  expect(distances.paused).toBe(0);
+  expect(distances.resumed).toBeCloseTo(1);
+  expect(distances.stalled).toBeCloseTo(6);
+  expect(distances.held).toBe(-20);
+});

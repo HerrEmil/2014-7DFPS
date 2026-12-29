@@ -6,6 +6,7 @@ let scene;
 let sceneHUD;
 let renderer;
 let controls;
+let lastShotUpdate;
 
 const objects = [];
 
@@ -20,6 +21,7 @@ const blocker = document.getElementById("blocker");
 // added here is exercised by the suite. Don't inline it back into the listener.
 const setPlaying = (playing) => {
   controls.enabled = playing;
+  if (playing) lastShotUpdate = performance.now();
   blocker.style.display = playing ? "none" : "";
 };
 
@@ -205,10 +207,16 @@ function init() {
 }
 
 function updateTriHexPositions() {
+  if (!controls.enabled) return;
+
+  // Preserve one unit per frame at 60 Hz. Cap stalls like the player controls.
+  const now = performance.now();
+  const delta = Math.min((now - lastShotUpdate) / 1000, 0.1);
+  lastShotUpdate = now;
+
   // For each triHex except the last one (which is the one you're holding)
   for (let i = 0; i < triHexMeshes.length - 1; i += 1) {
-    // Should take time delta instead of constant
-    triHexMeshes[i].translateZ(-1);
+    triHexMeshes[i].translateZ(-60 * delta);
   }
 }
 
