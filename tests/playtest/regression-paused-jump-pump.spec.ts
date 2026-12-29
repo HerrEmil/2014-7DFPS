@@ -183,3 +183,18 @@ test.describe("2014-7DFPS paused input gate", () => {
     expect(hDist(resumed, paused)).toBeLessThan(5);
   });
 });
+
+test("leaving the window clears movement even when keyup goes elsewhere", async ({ page }) => {
+  await bootGame(page);
+  // Blur before a frame can add momentum, isolating the held key.
+  await page.evaluate((code) => {
+    setPlaying(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code } as any));
+    window.dispatchEvent(new Event("blur"));
+    setPlaying(false);
+  }, W);
+  const paused = await readPosition(page);
+  await resumePlay(page);
+  await stepFrames(page, 30);
+  expect(hDist(await readPosition(page), paused)).toBeLessThan(1);
+});

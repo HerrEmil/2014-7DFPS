@@ -135,6 +135,10 @@ THREE.PointerLockControls = function ( camera ) {
 	// DELIBERATELY UNGATED: a key pressed while playing and released while paused
 	// must still clear its flag, or movement latches forever.
 	document.addEventListener( 'keyup', onKeyUp, false );
+	// A release in another window won't reach onKeyUp. Keep the player's momentum.
+	window.addEventListener( 'blur', function () {
+		moveForward = moveBackward = moveLeft = moveRight = false;
+	}, false );
 
 	this.enabled = false;
 
